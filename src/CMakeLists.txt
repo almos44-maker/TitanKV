@@ -19,7 +19,7 @@ target_include_directories(titankv
   PUBLIC
     ${PROJECT_SOURCE_DIR}/include
   PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
 # compile warnings as PRIVATE
