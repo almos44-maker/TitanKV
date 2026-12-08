@@ -18,8 +18,7 @@ std::string Status::ToString() const {
     case Code::kIOError:
       result = "IO Error";
       break;
-    default:
-      result = "unknown";
+    case Code::kOk:
       break;
   }
   if (!this->message().empty()) {
