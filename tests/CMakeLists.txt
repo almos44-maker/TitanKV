@@ -14,6 +14,7 @@ FetchContent_MakeAvailable(googletest)
 # test executable creation
 add_executable(titankv_tests
   unit/sanity_test.cc
+  unit/status_test.cc
 )
 
 # link to library and to GTest
