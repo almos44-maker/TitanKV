@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -26,14 +27,14 @@ class WritableFile {
 
   // Flush remaining data and close file, reports for I/O errors.
   virtual Status Close() = 0;
-
+  // closes the file if close() is not being called. (to know about status close() must be called).
   virtual ~WritableFile() = default;
 
  protected:
   WritableFile() = default;
 };
 
-// Sequential read only file for WAL recovery and compaction.
+// Sequential read only file for WAL recovery and manifest.
 // also here- not thread safe
 class SequentialFile {
  public:
@@ -57,7 +58,8 @@ class RandomAccessFile {
   RandomAccessFile(const RandomAccessFile&) = delete;
   RandomAccessFile& operator=(const RandomAccessFile&) = delete;
 
-  // Reads up to n bytes starting at offset into *result, overwriting previous content
+  // Reads up to n bytes starting at offset into *result, overwriting previous content. returns OK
+  // with fewer bytes, the caller decides whether that is corruption
   virtual Status Read(uint64_t offset, size_t n, std::string* result) const = 0;
 
   virtual ~RandomAccessFile() = default;
@@ -80,7 +82,10 @@ class FileLock {
 // Thread safe implementations are a must!
 class FileSystem {
  public:
-  FileSystem(const FileSystem& copy) = delete;
+  // default for DBImpl
+  static FileSystem* Default();
+
+  FileSystem(const FileSystem&) = delete;
   FileSystem& operator=(const FileSystem&) = delete;
 
   virtual Status NewWritableFile(const std::string& path,
@@ -92,18 +97,22 @@ class FileSystem {
 
   // Syncs directory metadata so file creations and renames survive power loss.
   virtual Status SyncDir(const std::string& dir) = 0;
-  virtual Status RenameFile(const std::string& from, const std::string& to) = 0;
-  // Acquires an exclusive, non-blocking process lock on path.
-  virtual Status LockFile(const std::string& path, std::unique_ptr<FileLock>* lock) = 0;
-  virtual Status CreateDir(const std::string& dir) = 0;
-
-  // returns OK if path exists, NotFound if not, IOError on failure
-  virtual Status FileExists(const std::string& path) = 0;
-  virtual Status DeleteFile(const std::string& path) = 0;
 
   // Stores filenames inside dir (excluding "." and "..") into *result, overwriting its previous
   // contents on OK.
   virtual Status GetChildren(const std::string& dir, std::vector<std::string>* result) = 0;
+
+  virtual Status CreateDir(const std::string& dir) = 0;
+
+  // If 'to' exists it will be switched atomically.
+  virtual Status RenameFile(const std::string& from, const std::string& to) = 0;
+
+  // Acquires an exclusive, non-blocking process lock on path.
+  virtual Status LockFile(const std::string& path, std::unique_ptr<FileLock>* lock) = 0;
+
+  // returns OK if path exists, NotFound if not, IOError on failure
+  virtual Status FileExists(const std::string& path) = 0;
+  virtual Status DeleteFile(const std::string& path) = 0;
 
   virtual Status GetFileSize(const std::string& path, uint64_t* size) = 0;
   virtual ~FileSystem() = default;
