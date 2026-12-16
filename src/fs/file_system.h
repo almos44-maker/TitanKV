@@ -26,7 +26,7 @@ class WritableFile {
   virtual Status Flush() = 0;
 
   // Flush remaining data and close file, reports for I/O errors.
-  virtual Status Close() = 0;
+  [[nodiscard]] virtual Status Close() = 0;
   // closes the file if close() is not being called. (to know about status close() must be called).
   virtual ~WritableFile() = default;
 
