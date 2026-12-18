@@ -25,18 +25,18 @@
 #include "fs/file_system.h"
 #include "titankv/status.h"
 
-constexpr std::size_t kBufferSize = 64 * 1024;
-constexpr auto kMaxOff = static_cast<uint64_t>(std::numeric_limits<off_t>::max());
-
 namespace titankv {
 
 namespace {
 
-Status captureError(const std::string& path, int err_num) {
+constexpr std::size_t kBufferSize = 64 * 1024;
+constexpr auto kMaxOff = static_cast<uint64_t>(std::numeric_limits<off_t>::max());
+
+Status CaptureError(const std::string& path, int err_num) {
   if (err_num == ENOTDIR || err_num == ENOENT) {
-    return Status::NotFound(path + "|||" + std::generic_category().message(err_num));
+    return Status::NotFound(path + " : " + std::generic_category().message(err_num));
   } else {
-    return Status::IOError(path + "|||" + std::generic_category().message(err_num));
+    return Status::IOError(path + " : " + std::generic_category().message(err_num));
   }
 }
 // posix file opener helper
@@ -49,7 +49,7 @@ Status OpenPosixFile(const std::string& path, std::unique_ptr<InterfaceType>* re
   // open file with flags and mode- O_CLOEXEC prevents fd leakage when fork+exec is called by user
   int fd = ::open(path.c_str(), flags | O_CLOEXEC, mode);
   if (fd == -1) {
-    return captureError(path, errno);
+    return CaptureError(path, errno);
   }
   *result = std::make_unique<ImplType>(fd, path);
   return Status::Ok();
@@ -85,7 +85,7 @@ class PosixWritableFile : public WritableFile {
           continue;
         }
         // if only n==-1 we return IO Error
-        return captureError(path_, err_num);
+        return CaptureError(path_, err_num);
       }
       // safely casting to avoid compilation error, we know here that n>0, so it is safe to cast
       auto written = static_cast<std::size_t>(n);
@@ -153,12 +153,12 @@ class PosixWritableFile : public WritableFile {
       if (err_num == EINTR) {
         continue;
       }
-      return captureError(path_, err_num);
+      return CaptureError(path_, err_num);
     }
     return Status::Ok();
   }
 
-  [[nodiscard]] Status Close() override {
+  Status Close() override {
     // Idempotency- prevention of re-closing
     if (fd_ < 0) {
       return Status::Ok();
@@ -172,7 +172,7 @@ class PosixWritableFile : public WritableFile {
       err_num = errno;
       // update failure in Status if Flush() scceeded
       if (s.IsOk()) {
-        s = captureError(path_, err_num);
+        s = CaptureError(path_, err_num);
       }
     }
     fd_ = -1;
@@ -192,7 +192,7 @@ class PosixSequentialFile : public SequentialFile {
   std::string path_;
 
  public:
-  PosixSequentialFile(int fd, std::string path) : fd_(fd), path_(path) {}
+  PosixSequentialFile(int fd, std::string path) : fd_(fd), path_(std::move(path)) {}
 
   // Reads up to n bytes into *result, overwriting its previous contents.
   // returns OK with fewer than n bytes (or empty) only on EOF.
@@ -219,7 +219,7 @@ class PosixSequentialFile : public SequentialFile {
         // IO Error if errno is not EINTR
         err_num = errno;
         result->clear();
-        return captureError(path_, err_num);
+        return CaptureError(path_, err_num);
       }
     }
     result->resize(total_read);
@@ -239,7 +239,7 @@ class PosixRandomAccessFile : public RandomAccessFile {
   std::string path_;
 
  public:
-  PosixRandomAccessFile(int fd, std::string path) : fd_(fd), path_(path) {}
+  PosixRandomAccessFile(int fd, std::string path) : fd_(fd), path_(std::move(path)) {}
   // Reads up to n bytes starting at offset into *result, overwriting previous content. returns OK
   // with fewer bytes, the caller decides whether that is corruption
   Status Read(uint64_t offset, size_t n, std::string* result) const override {
@@ -264,7 +264,7 @@ class PosixRandomAccessFile : public RandomAccessFile {
         }
         err_num = errno;
         result->clear();
-        return captureError(path_, err_num);
+        return CaptureError(path_, err_num);
       }
     }
     result->resize(total_read);
@@ -284,7 +284,7 @@ class PosixFileLock : public FileLock {
   std::string path_;
 
  public:
-  PosixFileLock(int fd, std::string path) : fd_(fd), path_(path) {}
+  PosixFileLock(int fd, std::string path) : fd_(fd), path_(std::move(path)) {}
   ~PosixFileLock() override {
     if (fd_ >= 0) {
       ::close(fd_);
@@ -294,28 +294,36 @@ class PosixFileLock : public FileLock {
 };
 }  // namespace
 
-Status NewWritableFile(const std::string& path, std::unique_ptr<WritableFile>* result) {
+// Default implementation
+FileSystem* FileSystem::Default() {
+  static PosixFileSystem fs;
+  return &fs;
+}
+Status PosixFileSystem::NewWritableFile(const std::string& path,
+                                        std::unique_ptr<WritableFile>* result) {
   return OpenPosixFile<WritableFile, PosixWritableFile>(path, result, O_WRONLY | O_CREAT | O_TRUNC,
                                                         0644);
 }
 
-Status NewSequentialFile(const std::string& path, std::unique_ptr<SequentialFile>* result) {
+Status PosixFileSystem::NewSequentialFile(const std::string& path,
+                                          std::unique_ptr<SequentialFile>* result) {
   return OpenPosixFile<SequentialFile, PosixSequentialFile>(path, result, O_RDONLY);
 }
 
-Status NewRandomAccessFile(const std::string& path, std::unique_ptr<RandomAccessFile>* result) {
+Status PosixFileSystem::NewRandomAccessFile(const std::string& path,
+                                            std::unique_ptr<RandomAccessFile>* result) {
   return OpenPosixFile<RandomAccessFile, PosixRandomAccessFile>(path, result, O_RDONLY);
 }
 
 // Syncs directory metadata so file creations and renames survive power loss.
-Status SyncDir(const std::string& dir) {
+Status PosixFileSystem::SyncDir(const std::string& dir) {
   if (dir.empty()) {
     return Status::InvalidArgument();
   }
 
   int fd = ::open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
   if (fd == -1) {
-    return captureError(dir, errno);
+    return CaptureError(dir, errno);
   }
   Status s = Status::Ok();
   int res = 0;
@@ -326,14 +334,14 @@ Status SyncDir(const std::string& dir) {
   } while (res == -1 && errno == EINTR);
 
   if (res == -1) {
-    s = captureError(dir, errno);
+    s = CaptureError(dir, errno);
   }
 
   // close even if fsync fails
   if (::close(fd) == -1) {
     // save the error if there was no recent error
     if (s.IsOk() && errno != EINTR) {
-      s = captureError(dir, errno);
+      s = CaptureError(dir, errno);
     }
   }
   return s;
@@ -341,14 +349,14 @@ Status SyncDir(const std::string& dir) {
 
 // Stores filenames inside dir (excluding "." and "..") into *result, overwriting its previous
 // contents on OK.
-Status GetChildren(const std::string& dir, std::vector<std::string>* result) {
+Status PosixFileSystem::GetChildren(const std::string& dir, std::vector<std::string>* result) {
   if (dir.empty() || result == nullptr) {
     return Status::InvalidArgument();
   }
   DIR* d = ::opendir(dir.c_str());
   // returns nullptr on failure
   if (d == nullptr) {
-    return captureError(dir, errno);
+    return CaptureError(dir, errno);
   }
   // local vector to swap to on success
   std::vector<std::string> local;
@@ -372,37 +380,37 @@ Status GetChildren(const std::string& dir, std::vector<std::string>* result) {
   int close_errno = errno;
   // saved errno for after closing (return after closing)
   if (saved_errno != 0) {
-    return captureError(dir, saved_errno);
+    return CaptureError(dir, saved_errno);
   }
   // proper close check
   if (close_res == -1 && close_errno != EINTR) {
-    return captureError(dir, close_errno);
+    return CaptureError(dir, close_errno);
   }
   result->swap(local);
   return Status::Ok();
 }
 
-Status CreateDir(const std::string& dir) {
+Status PosixFileSystem::CreateDir(const std::string& dir) {
   if (dir.empty()) {
     return Status::InvalidArgument();
   }
   int mkdir_result = ::mkdir(dir.c_str(), 0755);
   // EEXIST gets IOError
   if (mkdir_result == -1) {
-    return captureError(dir, errno);
+    return CaptureError(dir, errno);
   }
   return SyncDir(GetParentDir(dir));
 }
 
 // If 'to' exists it will be switched atomically.
-Status RenameFile(const std::string& from, const std::string& to) {
+Status PosixFileSystem::RenameFile(const std::string& from, const std::string& to) {
   if (from.empty() || to.empty()) {
     return Status::InvalidArgument();
   }
   // atomic rename
   int rename_result = ::rename(from.c_str(), to.c_str());
   if (rename_result == -1) {
-    return captureError(from, errno);
+    return CaptureError(from, errno);
   }
   std::string from_parent = GetParentDir(from);
   std::string to_parent = GetParentDir(to);
@@ -420,47 +428,57 @@ Status RenameFile(const std::string& from, const std::string& to) {
 }
 
 // Acquires an exclusive, non-blocking process lock on path.
-Status LockFile(const std::string& path, std::unique_ptr<FileLock>* lock) {
+Status PosixFileSystem::LockFile(const std::string& path, std::unique_ptr<FileLock>* lock) {
   if (path.empty() || lock == nullptr) {
     return Status::InvalidArgument();
   }
   int fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
   if (fd == -1) {
-    return captureError(path, errno);
+    return CaptureError(path, errno);
   }
   int errno_result;
   if (::flock(fd, LOCK_EX | LOCK_NB) == -1) {
     errno_result = errno;
     ::close(fd);
-    return captureError(path, errno_result);
+    return CaptureError(path, errno_result);
   }
   *lock = std::make_unique<PosixFileLock>(fd, path);
   return Status::Ok();
 }
 
 // returns OK if path exists, NotFound if not, IOError on failure
-Status FileExists(const std::string& path) {
+Status PosixFileSystem::FileExists(const std::string& path) {
   if (path.empty()) {
     return Status::InvalidArgument();
   }
 
   if (::access(path.c_str(), F_OK) == -1) {
-    return captureError(path, errno);
+    return CaptureError(path, errno);
   }
   return Status::Ok();
 }
 
-Status DeleteFile(const std::string& path) {
+Status PosixFileSystem::DeleteFile(const std::string& path) {
   if (path.empty()) {
     return Status::InvalidArgument();
   }
 
   if (::unlink(path.c_str()) == -1) {
-    return captureError(path, errno);
+    return CaptureError(path, errno);
   }
   return SyncDir(GetParentDir(path));
 }
 
-Status GetFileSize(const std::string& path, uint64_t* size) override;
-~PosixFileSystem() = default;
+Status PosixFileSystem::GetFileSize(const std::string& path, uint64_t* size) {
+  if (path.empty() || size == nullptr) {
+    return Status::InvalidArgument();
+  }
+  struct stat st {};
+  if (::stat(path.c_str(), &st) == -1) {
+    return CaptureError(path, errno);
+  }
+  *size = static_cast<uint64_t>(st.st_size);
+  return Status::Ok();
+}
+
 }  // namespace titankv

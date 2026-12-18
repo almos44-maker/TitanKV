@@ -1,6 +1,7 @@
 # library creation
 add_library(titankv
   common/status.cc
+  fs/posix_file_system.cc
 )
 
 # C++ as public
