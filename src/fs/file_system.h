@@ -13,6 +13,8 @@ namespace titankv {
 
 // Append only file for WAL, SSTable creation and manifest
 // needs external synchorizaion for it to be thread-safe.
+// After any method returns a non OK status, the file contents are unspecified.
+// Callers must not retry, they should close the file and treat it as failed!
 class WritableFile {
  public:
   WritableFile(const WritableFile&) = delete;
