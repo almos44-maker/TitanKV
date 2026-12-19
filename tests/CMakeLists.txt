@@ -15,7 +15,12 @@ FetchContent_MakeAvailable(googletest)
 add_executable(titankv_tests
   unit/sanity_test.cc
   unit/status_test.cc
+  unit/posix_file_system_test.cc
 )
+
+# use the PRIVATE src directory for tests
+target_include_directories(titankv_tests
+ PRIVATE ${PROJECT_SOURCE_DIR}/src)
 
 # link to library and to GTest
 target_link_libraries(titankv_tests
