@@ -63,13 +63,13 @@ bool GetVarint32(std::string_view* input, uint32_t* value) {
 // appends unsigned integer to dst
 void PutFixed64(std::string* dst, uint64_t value) {
   char buf[sizeof(value)];
-  EncodeFixed32(buf, value);
+  EncodeFixed64(buf, value);
   dst->append(buf, sizeof(buf));
 }
 
 // put as varint form
 void PutVarint64(std::string* dst, uint64_t value) {
-  uint8_t buf[9];
+  uint8_t buf[10];
   int i = 0;
   while (value >= 0x80) {
     buf[i++] = static_cast<uint8_t>((value & 0x7F) | 0x80);
@@ -88,9 +88,9 @@ bool GetVarint64(std::string_view* input, uint64_t* value) {
   for (size_t i = 0; i < input->size(); i++) {
     const uint8_t byte = static_cast<uint8_t>((*input)[i]);
 
-    // Check for 32-bit overflow: only the lowest 4 bits (0x0F) can be used, and the 0x80 bit must
+    // Check for 64-bit overflow: only the lowest 4 bits (0x0F) can be used, and the 0x80 bit must
     // be off.
-    if (shift == 56 && byte > 0x0F) {
+    if (shift == 63 && byte > 0x01) {
       return false;
     }
 

@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <limits>
 #include <string_view>
 
 namespace titankv {
@@ -131,6 +132,46 @@ TEST(CodingTest, LengthPrefixedRoundtrip) {
 
   std::string_view bad_input(truncated);
   ASSERT_FALSE(GetLengthPrefixedSlice(&bad_input, &dummy));
+}
+
+TEST(CodingTest, PutFixed64ExactBytes) {
+  std::string dst;
+  const uint64_t val = 0x0807060504030201ULL;
+  PutFixed64(&dst, val);
+
+  ASSERT_EQ(dst.size(), 8);
+  for (uint8_t i = 0; i < 8; ++i) {
+    ASSERT_EQ(static_cast<uint8_t>(dst[i]), i + 1);
+  }
+  ASSERT_EQ(DecodeFixed64(dst.data()), val);
+}
+
+TEST(CodingTest, Varint64MaxRoundTrip) {
+  std::string dst;
+  const uint64_t max_val = std::numeric_limits<uint64_t>::max();
+  PutVarint64(&dst, max_val);
+
+  // Max uint64 requires ceil(64 / 7) = 10 bytes
+  ASSERT_EQ(dst.size(), 10);
+
+  std::string_view input(dst);
+  uint64_t decoded = 0;
+  ASSERT_TRUE(GetVarint64(&input, &decoded));
+  ASSERT_EQ(decoded, max_val);
+  ASSERT_TRUE(input.empty());
+}
+
+TEST(CodingTest, Varint64RejectsOverlong) {
+  // 9 bytes with continuation bit (0x80) set, followed by 0x02 on the 10th byte.
+  // Only 0x00 or 0x01 is valid on the 10th byte (bit 63).
+  std::string overlong(9, '\x80');
+  overlong.push_back('\x02');
+
+  std::string_view input(overlong);
+  uint64_t decoded = 0;
+  ASSERT_FALSE(GetVarint64(&input, &decoded));
+  // Must remain unchanged on failure
+  ASSERT_EQ(input.size(), 10);
 }
 
 }  // namespace titankv
