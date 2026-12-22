@@ -217,7 +217,6 @@ class PosixSequentialFile : public SequentialFile {
           continue;
         }
         // IO Error if errno is not EINTR
-        err_num = errno;
         result->clear();
         return CaptureError(path_, err_num);
       }

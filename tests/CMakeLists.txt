@@ -16,6 +16,7 @@ add_executable(titankv_tests
   unit/sanity_test.cc
   unit/status_test.cc
   unit/posix_file_system_test.cc
+  unit/coding_test.cc
 )
 
 # use the PRIVATE src directory for tests

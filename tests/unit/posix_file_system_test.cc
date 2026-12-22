@@ -619,10 +619,12 @@ TEST_F(PosixFileSystemTest, LockSucceedsAfterRelease) {
     std::unique_ptr<FileLock> lock_ptr;
     s = fs_->LockFile(LOCK, &lock_ptr);
     ASSERT_TRUE(s.IsOk()) << s.ToString();
+    ASSERT_NE(lock_ptr, nullptr);
   }
   std::unique_ptr<FileLock> second_lock;
   s = fs_->LockFile(LOCK, &second_lock);
   ASSERT_TRUE(s.IsOk()) << s.ToString();
+  ASSERT_NE(second_lock, nullptr);
 }
 
 }  // namespace
