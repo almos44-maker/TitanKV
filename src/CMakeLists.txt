@@ -2,6 +2,7 @@
 add_library(titankv
   common/status.cc
   common/coding.cc
+  common/crc32c.cc
   fs/posix_file_system.cc
 )
 
